@@ -224,6 +224,49 @@ class RealRotationalScan(nn.Module):
         return self.out_proj(torch.cat([hr.to(x.dtype), hi.to(x.dtype)], dim=-1))
 
 
+class RealMixedScan(nn.Module):
+    """
+    Mixed-channel real recurrence: half positive scalar decay channels (r_t in (0, 1))
+    for monotonic counters/recall, half 2x2 rotational channels (r_t e^{i theta_t}) for
+    cyclic state tracking. Exact parameter parity with RealScalarScan & RealRotationalScan.
+    """
+
+    def __init__(self, d_model: int, local_kernel: int = 4):
+        super().__init__()
+        if d_model % 4 != 0:
+            raise ValueError("d_model must be divisible by 4 for 50/50 scalar/rotational split")
+        self.scalar_dim = d_model // 2
+        self.rot_dim = d_model - self.scalar_dim
+        self.c_dim = self.rot_dim // 2
+
+        self.local_pad = local_kernel - 1
+        self.local_conv = nn.Conv1d(d_model, d_model, local_kernel, groups=d_model)
+        self.proj_u = nn.Linear(d_model, d_model, bias=False)
+        self.proj_r = nn.Linear(d_model, self.scalar_dim + self.c_dim, bias=True)
+        self.proj_theta = nn.Linear(d_model, self.c_dim, bias=True)
+        self.out_proj = nn.Linear(d_model, d_model, bias=False)
+        nn.init.constant_(self.proj_r.bias, 2.0)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        xl = F.pad(x.transpose(1, 2), (self.local_pad, 0))
+        x = self.local_conv(xl).transpose(1, 2)
+
+        u_scalar, u_rot = self.proj_u(x).split([self.scalar_dim, self.rot_dim], dim=-1)
+        r_all = torch.sigmoid(self.proj_r(x))
+        r_scalar, r_rot = r_all.split([self.scalar_dim, self.c_dim], dim=-1)
+
+        h_scalar = real_assoc_scan(r_scalar.float(), u_scalar.float()).to(x.dtype)
+
+        ur, ui = u_rot.chunk(2, dim=-1)
+        theta = math.pi * torch.tanh(self.proj_theta(x))
+        ar = r_rot * torch.cos(theta)
+        ai = r_rot * torch.sin(theta)
+        hr, hi = complex_assoc_scan(ar.float(), ai.float(), ur.float(), ui.float())
+
+        h = torch.cat([h_scalar, hr.to(x.dtype), hi.to(x.dtype)], dim=-1)
+        return self.out_proj(h)
+
+
 class DynamicComplexWaveScan(nn.Module):
     """Arms 4 & 5 recurrence: complex-eigenvalue scan inside the complex residual stream."""
 
@@ -250,6 +293,55 @@ class DynamicComplexWaveScan(nn.Module):
 
         hr, hi = complex_assoc_scan(ar.float(), ai.float(), ur.float(), ui.float())
         out = self.out_proj(torch.cat([hr.to(re.dtype), hi.to(im.dtype)], dim=-1))
+        return out.chunk(2, dim=-1)
+
+
+class MixedComplexWaveScan(nn.Module):
+    """
+    Mixed-channel complex recurrence: half positive scalar decay channels (separate
+    real/imag positive decays, no rotation) and half complex rotational channels
+    (r_t e^{i theta_t}). Exact parameter parity with DynamicComplexWaveScan & RealMixedScan.
+    """
+
+    def __init__(self, dim: int, local_kernel: int = 4):
+        super().__init__()
+        if dim % 2 != 0:
+            raise ValueError("complex dim must be even for 50/50 scalar/rotational split")
+        self.scalar_dim = dim // 2
+        self.rot_dim = dim - self.scalar_dim
+
+        self.local_pad = local_kernel - 1
+        self.local_conv = nn.Conv1d(dim * 2, dim * 2, local_kernel, groups=dim * 2)
+        self.proj_u = nn.Linear(dim * 2, dim * 2, bias=False)
+        self.proj_r = nn.Linear(dim * 2, 2 * self.scalar_dim + self.rot_dim, bias=True)
+        self.proj_theta = nn.Linear(dim * 2, self.rot_dim, bias=True)
+        self.out_proj = nn.Linear(dim * 2, dim * 2, bias=False)
+        nn.init.constant_(self.proj_r.bias, 2.0)
+
+    def forward(self, re: torch.Tensor, im: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        x = torch.cat([re, im], dim=-1)
+        xl = F.pad(x.transpose(1, 2), (self.local_pad, 0))
+        x = self.local_conv(xl).transpose(1, 2)
+
+        ur, ui = self.proj_u(x).chunk(2, dim=-1)
+        ur_s, ur_r = ur.split([self.scalar_dim, self.rot_dim], dim=-1)
+        ui_s, ui_r = ui.split([self.scalar_dim, self.rot_dim], dim=-1)
+
+        r_all = torch.sigmoid(self.proj_r(x))
+        r_s, r_rot = r_all.split([2 * self.scalar_dim, self.rot_dim], dim=-1)
+
+        u_s = torch.cat([ur_s, ui_s], dim=-1)
+        h_s = real_assoc_scan(r_s.float(), u_s.float()).to(re.dtype)
+        hr_s, hi_s = h_s.chunk(2, dim=-1)
+
+        theta = math.pi * torch.tanh(self.proj_theta(x))
+        ar = r_rot * torch.cos(theta)
+        ai = r_rot * torch.sin(theta)
+        hr_r, hi_r = complex_assoc_scan(ar.float(), ai.float(), ur_r.float(), ui_r.float())
+
+        hr = torch.cat([hr_s, hr_r.to(re.dtype)], dim=-1)
+        hi = torch.cat([hi_s, hi_r.to(im.dtype)], dim=-1)
+        out = self.out_proj(torch.cat([hr, hi], dim=-1))
         return out.chunk(2, dim=-1)
 
 
@@ -495,6 +587,8 @@ class RealBlock(nn.Module):
             self.mixer: nn.Module = RealScalarScan(d_model)
         elif mixer_type == "rot":
             self.mixer = RealRotationalScan(d_model)
+        elif mixer_type == "mix":
+            self.mixer = RealMixedScan(d_model)
         elif mixer_type == "softmax":
             self.mixer = CausalRoPEAttention(d_model, n_heads=n_heads, window_size=window_size)
         elif mixer_type == "sigmoid":
@@ -552,6 +646,8 @@ class WaveLMBlock(nn.Module):
             self.mixer: nn.Module = CausalWaveFFTConv(dim)
         elif mixer_type == "scan":
             self.mixer = DynamicComplexWaveScan(dim)
+        elif mixer_type == "mix-scan":
+            self.mixer = MixedComplexWaveScan(dim)
         elif mixer_type == "csoftmax":
             self.mixer = ComplexSoftmaxAttention(dim, n_heads=n_heads, window_size=window_size)
         elif mixer_type == "pct":
@@ -616,6 +712,12 @@ ABLATION_ARMS = [
     "cplx+pct",             # Arm 5: end-to-end complex phase-coherent handoff
 ]
 
+MIXED_ARMS = [
+    "real-mix+softmax",     # 50/50 scalar decay + 2x2 rotation + RoPE softmax
+    "real-mix+sigmoid",     # 50/50 scalar decay + 2x2 rotation + L2-cosine sigmoid
+    "cplx-mix+pct",         # 50/50 scalar decay + complex rotation + PCT
+]
+
 STANDALONE_MODELS = ["transformer", "wave-fft", "wave-scan", "pct", "hybrid"]
 
 
@@ -646,6 +748,14 @@ def build_model(
         return WaveLM(vocab_size, d_model, _hybrid_layout("scan", "csoftmax", n_layers), n_heads, window_size)
     if name == "cplx+pct":
         return WaveLM(vocab_size, d_model, _hybrid_layout("scan", "pct", n_layers), n_heads, window_size)
+
+    # Mixed-channel (50/50 scalar decay + rotational) ablation arms
+    if name == "real-mix+softmax":
+        return RealLM(vocab_size, d_model, _hybrid_layout("mix", "softmax", n_layers), n_heads, window_size)
+    if name == "real-mix+sigmoid":
+        return RealLM(vocab_size, d_model, _hybrid_layout("mix", "sigmoid", n_layers), n_heads, window_size)
+    if name == "cplx-mix+pct":
+        return WaveLM(vocab_size, d_model, _hybrid_layout("mix-scan", "pct", n_layers), n_heads, window_size)
 
     # Standalone reference architectures
     if name == "transformer":

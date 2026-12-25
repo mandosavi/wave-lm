@@ -64,3 +64,59 @@
 ### Updated Verdict vs. Falsification Bar
 - **Mixed-channel recurrence (`real-mix+softmax` / `real-mix+sigmoid`):** **Strongly validated — adopt as the new default recurrence** in all subsequent experiments.
 - **End-to-end complex residual handoff (`cplx-mix+pct`):** **Still unproven / not yet passing the bar on state tracking.** It lost to real mixed hybrids on 3 of 4 tasks (`parity`, `mod3`, `brackets`); the one interesting lead (`2/3` vs `1/3` early `mqar` breakouts) needs a **longer multi-seed `mqar` run (`1000–2000` steps) + `L_eval=256` extrapolation + TinyStories perplexity on Colab GPU** before deciding whether to keep or retire the complex residual stream.
+
+---
+
+## Wave-LM v2 — Stage 1 & Initial Stage 2 Screen (Tracks A & B, CPU)
+
+- **Date:** 2026-12-25
+- **Code:** `wave_v2.py`, `tasks_v2.py`, `bench_v2.py` (v1 `wave_lm.py` and `benchmarks.py` kept frozen).
+- **Unit test gate (all PASSED):**
+  - Strict causality across all 6 causal Track A & baseline models: `0.00e+00` leak.
+  - `GHRR U(2)` Cayley transform: `unitarity_err=1.79e-07`, `noncomm=1.567` (vs. `HRR U(1)` `comm_err=0.00e+00`).
+  - `mat2_assoc_scan` vs. explicit sequential `2×2` complex loop: `2.38e-07`.
+  - `KuramotoWaveBlock` sphere norm drift after `K=64` steps: `5.96e-07`.
+  - `PhaseTransportAttention` destructive cancellation (`Δφ = π`): `0.00e+00`.
+
+### 1. Track A — Signed Cancellation (`contradict`, 3 seeds `42, 123, 456`)
+
+**A. Streaming (`L_train=L_eval=33`, `steps=300`, `mlp=1x`, `runs/v2_tracka_contradict.json`):**
+
+| Arm | Accuracy (mean ± std) | `eval_loss` | Params |
+| :--- | :---: | :---: | :---: |
+| **`track-a-phase`** *(full `⟨q, k*⟩` + `v · e^{iΔφ}`)* | **`98.35% ± 0.80%`** | **`0.080`** | `100,288` |
+| `transformer` *(RoPE softmax)* | `97.31% ± 0.40%` | `0.117` | `100,544` |
+| `track-a-hrr` *(comm. `U(1)` + phase)* | `95.75% ± 2.41%` | `0.166` | `113,704` |
+| `real-mix+sigmoid` *(real cosine gate `∈ [0,1]`)* | `94.97% ± 1.77%` | `0.178` | `89,416` |
+| `real-mix+softmax` *(Run 2 champ)* | `94.10% ± 1.31%` | `0.173` | `89,408` |
+| `track-a-ghrr` *(non-comm. `U(2)` + phase)* | `92.71% ± 2.48%` | `0.236` | `104,728` |
+
+**B. Hard stress test — Zero MLP (`mlp=0x`), Low Data (`n_train=256`), `4×` Extrapolation (`L_train=33 → L_eval=129`, `steps=250`, `runs/v2_contradict_{lowdata_extrap,signed_control}.json`):**
+
+| Arm | Accuracy (mean ± std) | `eval_loss` | Params | What It Isolates |
+| :--- | :---: | :---: | :---: | :--- |
+| `real-mix+sigmoid` *(gate `∈ [0,1]`)* | `50.61% ± 1.48%` | `2.373` | `55,880` | Non-competing alone fails cancellation |
+| `transformer` *(RoPE softmax, `≥ 0`)* | `54.34% ± 4.00%` | `1.967` | `67,008` | Nonnegative spotlight struggles to extrapolate |
+| **`real-signed-cos`** *(real `w ∈ [-1, +1]`)* | **`63.54% ± 5.20%`** | **`1.221`** | `67,040` | Signed cancellation explains ~70% of jump (`+9.2%` acc, `-0.746` loss) |
+| **`track-a-phase`** *(full 2D `⟨q, k*⟩` + `v · e^{iΔφ}`)* | **`67.53% ± 3.02%`** | **`1.195`** | `66,880` | **Extra `+3.99%` acc, lower loss, ~42% lower seed std over `real-signed-cos`** |
+
+**Verdict (Track A `PhaseTransportAttention`):** **FIRST CLEAR PASS.** Unlike v1 (where dropping `Im(⟨q, k*⟩)` hid any advantage), keeping the full complex phase-transport phasor beat **every** real control — including the strict `real-signed-cos` twin — at exact parameter parity and zero MLP.
+
+### 2. Track A — Non-Abelian Group Composition (`group_s3`, `L=32`, `steps=200`, `mlp=1x`, `runs/v2_group_s3.json`)
+All 5 models stayed barely above chance (`16.7%`, `ln(6)=1.792`): `real-mix+softmax` `24.03% ± 0.42%` (`1.646`), `track-a-hrr` `23.26%` (`1.681`), `track-a-ghrr` `22.92%` (`1.673`), `track-a-phase` `22.62%` (`1.670`), `transformer` `22.37%` (`1.707`). Too short / `GHRR`'s additive `b_t` + damped wrapper hasn't separated yet — needs longer steps and a pure multiplicative `M_t = U_t @ M_{t-1}` test.
+
+### 3. Track B — Iterative Settling (`graph2color`, `K_train=4 → K_eval=4, 8, 16, 32`)
+- **Flat edge-list tokens (`runs/v2_trackb_graph2color.json`, `N=8`):** Task-design trap — both `looped-transformer` and `track-b-kuramoto` hit exact `57.14% ± 0.00%` (`4/7` nodes, just flipping pinned node `0`'s color) and decayed toward `50%` at `K=16, 32`.
+- **Adjacency-masked coupling (`runs/v2_trackb_graph2color_adj.json`, `N_train=8, K_train=4 → N_eval=16` 15-hop path):**
+
+| Model | `K=4` | `K=8` | **`K=16`** | **`K=32`** | Params |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **`looped-transformer`** *(real control)* | `63.30% ± 0.19%` (`0.512`) | `76.64% ± 0.19%` (`0.327`) | **`100.00% ± 0.00%` (`0.003`)** | **`100.00% ± 0.00%` (`0.004`)** | `49,856` |
+| `track-b-kuramoto` *(sphere oscillators)* | `63.08% ± 0.15%` (`0.515`) | `75.76% ± 0.37%` (`1.223`) | `79.06% ± 0.18%` (`1.352`) | `79.06% ± 0.18%` (`1.401`) | `45,889` |
+
+**Verdict (Track B `KuramotoWaveBlock`):** **FAILED current falsification bar** — while both learned multi-hop propagation past `K_train=4`, `looped-transformer` achieved **flawless `100.00%` at `K=16, 32`** (`loss 0.003`) while `track-b-kuramoto` stalled at `79.06%` with diverging eval loss (`0.515 → 1.401`) because continuous natural-frequency rotation (`ω z`) lacks a stable fixed point on solved nodes.
+
+### Next Moves
+1. **Push `PhaseTransportAttention` further** (our winning discovery!): test `contradict` sample-efficiency curve (`N = 64, 128, 256, 512`), `L_eval = 256/512`, `role_bind`, and hybrid `real-signed-cos` / `phase-transport` + `real-mix` layers.
+2. **Test pure multiplicative `GHRR U(2)`** (`M_t = U_t @ M_{t-1}`, no additive dilution) on `group_s3` and `role_bind`.
+3. **Fix or retire `KuramotoWaveBlock`:** test removing/gating `ω` (fixed-point phase settling) vs. accepting that a **looped real Transformer** already dominates constraint-graph propagation — and if so, try combining **`looped` + `PhaseTransportAttention`** (a *looped phase-interference* reasoner — synthesis beyond both source papers!).

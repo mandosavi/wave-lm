@@ -58,13 +58,16 @@ Input Tokens ──► Standard Real Embedding + RMSNorm  (no complex wrapper!)
 
 ---
 
-## 3. Immediate Next Big Steps (In Order)
-1. **Close v1/v2 loop cleanly on GitHub:** push commits to `origin` and run [`colab_wave_lm_benchmarks.ipynb`](colab_wave_lm_benchmarks.ipynb) once on a Colab GPU if we want the Run 3 TinyStories/fused-SDPA baseline.
-2. **Benchmark `diff-transformer` (`Softmax₁ - λ·Softmax₂`, arXiv:2410.05258) directly against `signed-1L` / `phase-1L`:** add a clean parameter-matched Diff Transformer baseline on `contradict_clean` (`L=33, 129, 257`, streaming + `n_train=256`) to verify whether single-map `signed-1L` matches or beats 2-map softmax subtraction.
-3. **Test the clean `role_bind_clean` task** (Priority 4 from the audit — already unit-tested in `exp_round2.py`!) comparing `expm_u2` / quaternion recurrence vs `real-mix+softmax`, `diff-transformer`, and `transformer-nope`.
-4. **Build `wave_v3.py` (`Tri-Algebraic Hybrid`):**
-   - Implement **quaternion `SU(2)` parallel scan** (`q = cos(r) + sin(r) * û`, exact unit norm, surjective!).
-   - Run **ablation of 3-way recurrence** (`scalar + rot + SU(2)`) vs Run 2's 2-way (`scalar + rot`) on `parity`, `mod3`, `brackets`, `group_s3`, `role_bind_clean`, and `mqar`.
-   - Run **ablation of dual-head attention** (`softmax + signed-1L`) vs pure `softmax-nope`, pure `signed-1L`, and `diff-transformer` on `contradict_clean` + `mqar` + `role_bind_clean` simultaneously!
-5. **Run the Combined Stress Test ("One Model, All Skills"):** a single v3 model must simultaneously handle `parity`, `mod3`, `group_s3`, `brackets`, `contradict_clean`, `role_bind_clean`, and `mqar` — plus **length extrapolation (`L=4×..8×`)** and **sample efficiency (`N=256..1024`)**.
-6. **Bridge to real language reasoning (Colab GPU):** bAbI-style multi-hop entity/object QA, ProofWriter-style deduction with negation/contradictions, and nested code-scope tracking.
+## 3. Completed v3 Milestones & Next Big Steps
+
+### Completed on CPU (Commit `ac62815`)
+- [x] **Benchmark `diff-transformer` (`Softmax₁ - λ·Softmax₂`, `arXiv:2410.05258`) vs. `signed-1L` / `signed-smooth` / `dual-attn`:** on `contradict_clean` (`mlp=0x`, 5 seeds × `1024` queries/seed), **`dual-attn`** beat `diff-transformer` across all 3 lengths (`L=257`: `89.3% / 0.268` vs `84.6% / 0.395`; low-data `L=129`: `87.1%` vs `84.8%`) and ran `~27–34%` faster.
+- [x] **Run clean `role_bind_clean` (shortcut broken `100% → 55.5%`):** damped `SU(2)` (`tri+softmax` `38.0% / 1.541`, `wave-v3` `38.1%` at `L=100`) beat pure unitary `wave-v3-u` (`30.2%`) and doubled both pure-attention Transformers (`~18–19%`).
+- [x] **Implement & benchmark `wave_v3.py` (`Tri-Algebraic Hybrid`):** exact parameter parity (`TriAlgebraicScan` `12,672 == RealMixedScan`), all 9 models pass causality (`0.00e+00`). `tri+softmax` beat `mix2+softmax` on `parity` (`90.5%` vs `84.7%`), `brackets` (`91.5%` vs `90.2%`), `role_bind_clean` (`38.0%`), and `group_s3` (`24.8%`). **Key finding:** in a `3:1` hybrid (1 attn layer = 4 heads), `wave-v3`'s 2-head softmax split lifted `brackets` (`93.0% ± 0.9%`) but starved `mqar` (`3.2%` vs `6.5–7.0%`).
+
+### Next Steps (Colab GPU Roadmap)
+1. **Archive v1 GPU baseline (optional):** run [`colab_wave_lm_benchmarks.ipynb`](colab_wave_lm_benchmarks.ipynb) once on Colab GPU for Run 3 TinyStories/fused-SDPA numbers.
+2. **Build & run `colab_wave_lm_v3.ipynb`:** compare **`1:1` and `2:1` `tri + dual-attn`** (plus `3:1` with `3 softmax + 1 signed-smooth` head) vs `tri+softmax`, `transformer-nope`, and `diff-transformer` at **`1500+` steps** on `mqar`, `group_s3`, `role_bind_clean`, and `L=4×..8×` length extrapolation.
+3. **Combined Stress Test ("One Model, All Skills"):** train *one* v3 checkpoint jointly on `parity`, `mod3`, `group_s3`, `brackets`, `contradict_clean`, `role_bind_clean`, and `mqar` — measuring sample efficiency (`N=256..1024`) and extrapolation.
+4. **Bridge to real language reasoning (Colab GPU):** bAbI-style multi-hop entity/object QA, ProofWriter-style deduction with negation/contradictions, and nested code-scope tracking.
+5. **Fused GPU kernel (conditional on Step 2–4 wins):** write a fused Triton/CUDA parallel scan for `scalar + U(1) + SU(2)` unit quaternions and benchmark wall-clock crossover vs fused SDPA.

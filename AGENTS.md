@@ -1,35 +1,37 @@
 # wave-lm — Project Context
 
-Research prototype testing **wave-based / complex-valued sequence mixers** against real-valued rotational hybrids and fused-SDPA Transformers.
+Open research lab testing **wave- and rotation-inspired algebraic inductive biases for language reasoning** against standard `NoPE`/RoPE Transformers and Differential Transformers (`arXiv:2410.05258`). Licensed **Apache-2.0**.
 
 ## Key Files
-- `RESEARCH_AND_BLUEPRINT.md` — 2021–2026 literature survey (LinOSS, Dynamic Wave `2610.39854`, Hioki PCT `2605.10123` / PCR `2609.22415`, Mamba-3 `2603.15569`, CKDA `2609.24797`, Megalodon `2404.08801`, Flash STU, WaveletGPT, Grazzi et al. `2411.12537`), hardware/math limits, and the 5-arm falsification plan.
-- `RESULTS.md` — Experiment log (Runs 1 & 2 completed).
-- `wave_lm.py` — Strictly-causal PyTorch implementation of:
-  - 5-arm controlled ablation (`real-scalar+softmax`, `real-rot+softmax`, `real-rot+sigmoid`, `cplx+csoftmax`, `cplx+pct`) with ~195k matched params (3:1 recurrence:attention, `k=4` local causal conv, real-paired `(re, im)` tensors).
-  - 3 mixed-channel (50% positive scalar decay / 50% rotational) ablation arms (`real-mix+softmax`, `real-mix+sigmoid`, `cplx-mix+pct`) with exact parameter parity against their pure counterparts.
-  - Standalone models (`transformer`, `wave-fft`, `wave-scan`, `pct`, `hybrid`).
-- `benchmarks.py` — Causality leak tests, parameter-parity checks, warmup + cosine LR decay, deterministic per-seed train/eval streams, exact eval loss + trailing smoothed train loss, multi-seed mean±std (`--seeds`), `--suite mixed|full-ablation`, `--models`, JSON export (`--save-json`), and latency/VRAM scaling runner.
-- `colab_wave_lm_benchmarks.ipynb` — Ready-to-upload Colab GPU notebook covering longer multi-seed `mqar` (`L=64, M=8` and `L=128, M=16`, 1500 steps), length extrapolation (`L_train=64 → L_eval=64,128,256`), TinyStories byte-level BPB/PPL (optional GPT-2 BPE toggle), and fused-SDPA scaling (`L=512..4096`).
-- `runs/run2_{parity,mod3,brackets,mqar}.json` — Structured per-seed outputs from Run 2.
+- `README.md` — Public overview, hypothesis scorecard, Wave-LM v3 headline table, quickstart, and roadmap.
+- `RESULTS.md` — Full chronological experiment log (v1 Runs 1–2, v2 Stage 1, independent Hydrogen XHigh audit, Round 2 confirmations, Wave-LM v3 Exps 1–3).
+- `NEXT_ARCHITECTURE_PLAN.md` — Post-audit distilled Wave-LM v3 (`Tri-Algebraic Hybrid`) plan and updated GPU roadmap.
+- `RESEARCH_AND_BLUEPRINT.md` — Literature survey (2013–2026: QLM/CNM, DisCoCat, GHRR, AKOrN, LinOSS, PCT, Mamba-3, CKDA, Dynamic Wave), hardware/math limits, and v1 falsification plan.
+- `WAVE_LM_V2_PLAN.md` — v2 research plan (Track A `GHRR` + phase transport, Track B `AKOrN`/Kuramoto settling, mandatory controls, kill/pivot rules).
+- `wave_lm.py` & `benchmarks.py` — Frozen v1 baseline (5-arm ablation, 3 mixed-channel arms, standalone models, causality/parity tests, cosine LR + warmup, multi-seed harness, scaling runner).
+- `wave_v2.py`, `tasks_v2.py`, `bench_v2.py` — Frozen v2 Track A/B prototype (`PhaseTransportAttention`, `HRR`/`GHRR`, `Kuramoto`, `LoopedRealTransformer`) and diagnostic tasks.
+- `exp_round1.py` & `exp_round2.py` — Audit-driven controls & fixes: `NoPE`/embedding 2×2 factorial, surjective `expm_u2` vs singular `cayley_u2`, clean `contradict_clean` (`0` ties, `0` leak) & `role_bind_clean` (shortcut broken `100% → 55.5%`), `1/L` & `1/deg` scaling, and `FairKuramotoEnergyLM`.
+- `wave_v3.py` & `bench_v3.py` — **Current Wave-LM v3 (`Tri-Algebraic Hybrid`)**: real stream (`nn.Embedding + RMSNorm`), exact-parity `TriAlgebraicScan` (`22` scalar / `22` `U(1)` / `20` `SU(2)` unit quaternions = `12,672 == RealMixedScan`), `DiffTransformerAttention`, `Signed1LAttention`, `DualHeadAttention` (`50%` fused softmax + `50%` `signed-smooth 1/L`), unit tests, and Exps 1–3.
+- `colab_wave_lm_benchmarks.ipynb` — Ready-to-upload Colab GPU notebook for frozen v1 Run 3.
+- `runs/` — Structured JSON outputs (`run2_*.json`, `v2_*.json`, `v3_exp{1,2,3}_*.json`).
 
 ## Local Environment & Constraints
 - **Python venv:** `/home/mandosavi/Work/wave-lm/.venv` (`uv`, Python `3.12.16`, **`torch==2.16.0+cpu`**).
 - **Hardware:** Intel i5-10210U (4C/8T), 11 GiB RAM, **~11 GB free disk on `/` (96% full)**, NVIDIA **GeForce MX130 (`sm_50` Maxwell, 2 GB VRAM)** — no Tensor Cores, FlashAttention, Triton, or BF16. Modern `cu128`/CUDA-13 PyTorch wheels dropped `sm_50`.
-- **Workflow:** Run small synthetic ablations locally on CPU; use **Google Colab** for CUDA/fused-SDPA scaling, longer `mqar`, and TinyStories perplexity.
-- **Git / GitHub:** Branch `main`, remote `origin` = `git@github.com:mandosavi/wave-lm.git` (public repo, GPG-signed commits). Keep `.venv/` and `__pycache__/` untracked.
+- **Workflow:** Run small synthetic ablations locally on CPU; use **Google Colab** for CUDA/fused-SDPA scaling, longer `mqar`, and real-language reasoning benchmarks.
+- **Git / GitHub:** Branch `main`, remote `origin` = `git@github.com:mandosavi/wave-lm.git` (public repo, **Conventional Commits + GPG-signed `-S` commits**, SSH-only pushes, verify via `git log -1 --show-signature`). Keep `.venv/` and `__pycache__/` untracked.
 
-## Current Research State (Run 2 Summary)
-- All 13 models passed strict causality (`0.00e+00` leak on scans/attention; `4.77e-07` on zero-padded FFT), and both mixed scans match explicit sequential loops to `≤ 4.77e-07` with exact parameter parity.
-- **Run 2 (3 seeds `42, 123, 456`, 250 steps, cosine LR + 10% warmup, `43m 38s` CPU):**
-  - **50/50 mixed-channel recurrence swept 12-for-12** (all 3 families × all 4 tasks improved in both mean acc and `eval_loss`).
-  - `parity`: `real-mix+sigmoid` `92.89% ± 5.12%` (`0.1785`), `real-mix+softmax` `92.58% ± 6.90%` (`0.1843`), `cplx-mix+pct` `90.74% ± 6.41%` (`0.2033`) vs. pure `cplx+pct` `88.08%`, `real-rot+sigmoid` `87.44%`, `real-rot+softmax` `77.60%`, `real-scalar+softmax` `57.63%`.
-  - `mod3`: `real-mix+softmax` `53.22% ± 12.11%` (`0.8537`), `real-mix+sigmoid` `50.21% ± 11.06%` (`0.9045`), `cplx-mix+pct` `44.58% ± 5.90%` (`0.9463`) vs. pure `real-rot+sigmoid` `49.10%`, `real-scalar+softmax` `46.65%`, `real-rot+softmax` `40.80%`, `cplx+pct` `37.27%`.
-  - `brackets`: `real-mix+sigmoid` `93.22% ± 1.06%` (`0.2231`), `cplx-mix+pct` `90.73% ± 1.46%` (`0.3132`), `real-mix+softmax` `90.61% ± 2.18%` (`0.2785`) vs. pure `real-scalar+softmax` `90.14%`, `cplx+pct` `88.59%`, `real-rot+softmax` `84.00%`, `real-rot+sigmoid` `82.36%`.
-  - `mqar` (still under-trained at 250 steps): `cplx-mix+pct` `10.31% ± 6.00%` (`2/3` seeds broke out) vs. `real-mix+softmax` `6.85% ± 6.36%` (`1/3`), `real-mix+sigmoid` `6.67% ± 5.77%` (`1/3`), pure arms `2.97–3.92%` (`0/3`).
-- **Falsification bar:** Mixed-channel is validated as the default recurrence. End-to-end complex (`cplx-mix+pct`) still lost to real mixed hybrids on `parity`, `mod3`, and `brackets`; the only open lead is early `mqar` breakout (`2/3` vs `1/3` seeds), which must be settled on GPU.
+## Current Research State (Post-Wave-LM v3, Commit `ac62815`)
+- **Retired after adversarial testing:** full `ComplexEmbedding + ComplexRMSNorm` residual stream (real stream won/tied), `cayley_u2` (eigenvalue `-1` singularity), `1/sqrt(L)` & `1/sqrt(deg)` scaling (`O(√L)` blowup), and perpetual-spin `KuramotoWaveBlock` (`looped-softmax` hit `100.0%` at `N=32, K=64` vs `73.2%` `kuramoto-energy-1deg`).
+- **Validated survivors (all passed strict causality `0.00e+00`, unit tests, and exact param parity):**
+  - **50/50 mixed-channel recurrence** (Run 2): 12-for-12 win across all 3 families × 4 tasks.
+  - **Surjective `U(2)` / `SU(2)` non-commutative rotation (`expm_u2` / `quat_exp`):** `294` params hit `100.0%` (`loss 0.019`) on `S_3` at `L=16` and `96.4%` at `L=64` vs `U(1)`'s `45.0%` ceiling.
+  - **Wave-LM v3 `dual-attn` (50% fused `softmax-nope` + 50% `signed-smooth 1/L`):** beat Microsoft's 2-map `diff-transformer` across all `contradict_clean` lengths (`L=257`: `89.3% / 0.268` vs `84.6% / 0.395`; low-data `L=129`: `87.1%` vs `84.8%`) and ran `~27–34%` faster.
+  - **Wave-LM v3 `tri+softmax` (`scalar + U(1) + SU(2)` + `softmax`, `188k` params — `11k` fewer than Transformers):** best all-around `3:1` hybrid (`parity` `90.5%` vs `52.2%`, `mod3` `49.2%` vs `35.4%`, `brackets` `91.5%` vs `74.3%`, `role_bind_clean` `38.0%` vs `19.1%`, `group_s3` `24.8%` vs `22.3%`).
+  - **Attention-budget trade-off:** in a `3:1` hybrid (1 attn layer = 4 heads), `wave-v3` (`2` softmax + `2` signed heads) lifted `brackets` to `93.0% ± 0.9%` (`0.223`) but starved `mqar` (`3.2%` vs `6.5–7.0%`). Pure 4-layer Transformers still lead `mqar` at 250 steps (`diff-transformer` `20.3%`, `transformer-nope` `17.7%`).
 
 ## Immediate Next Steps
-1. Commit & push local changes (`wave_lm.py`, `benchmarks.py`, `RESULTS.md`, `colab_wave_lm_benchmarks.ipynb`, `runs/`) so Colab clones the Run 2 code cleanly.
-2. Run `colab_wave_lm_benchmarks.ipynb` on a Colab GPU (T4/L4/A100) for longer `mqar`, `L_eval=256` extrapolation, TinyStories BPB/PPL, and fused-SDPA scaling.
-3. Log Run 3 GPU results in `RESULTS.md` and decide whether to keep or retire the complex residual stream (`cplx-mix+pct`).
+1. Push latest commits (`git push`) to `origin/main` so the public repo and Colab stay in sync.
+2. Build & run `colab_wave_lm_v3.ipynb` on a Colab GPU (T4/L4/A100): compare **`1:1` and `2:1` `tri + dual-attn`** (plus `3:1` `3 softmax + 1 signed` head) vs `tri+softmax`, `transformer-nope`, and `diff-transformer` at `1500+` steps on `mqar`, `group_s3`, `role_bind_clean`, and `L=4×..8×` extrapolation.
+3. Run a **combined single-model** multi-skill test and bridge to **real language reasoning** (bAbI-style object tracking, ProofWriter-style negation/contradiction QA, nested code scopes).
+4. Optional: run `colab_wave_lm_benchmarks.ipynb` once to archive the frozen v1 Run 3 TinyStories/fused-SDPA baseline.

@@ -60,10 +60,11 @@ Input Tokens ──► Standard Real Embedding + RMSNorm  (no complex wrapper!)
 
 ## 3. Immediate Next Big Steps (In Order)
 1. **Close v1/v2 loop cleanly on GitHub:** push commits to `origin` and run [`colab_wave_lm_benchmarks.ipynb`](colab_wave_lm_benchmarks.ipynb) once on a Colab GPU if we want the Run 3 TinyStories/fused-SDPA baseline.
-2. **Test the clean `role_bind_clean` task** (Priority 4 from the audit — already unit-tested in `exp_round2.py`!) comparing `expm_u2` / quaternion recurrence vs `real-mix+softmax` and `transformer-nope`.
-3. **Build `wave_v3.py` (`Tri-Algebraic Hybrid`):**
+2. **Benchmark `diff-transformer` (`Softmax₁ - λ·Softmax₂`, arXiv:2410.05258) directly against `signed-1L` / `phase-1L`:** add a clean parameter-matched Diff Transformer baseline on `contradict_clean` (`L=33, 129, 257`, streaming + `n_train=256`) to verify whether single-map `signed-1L` matches or beats 2-map softmax subtraction.
+3. **Test the clean `role_bind_clean` task** (Priority 4 from the audit — already unit-tested in `exp_round2.py`!) comparing `expm_u2` / quaternion recurrence vs `real-mix+softmax`, `diff-transformer`, and `transformer-nope`.
+4. **Build `wave_v3.py` (`Tri-Algebraic Hybrid`):**
    - Implement **quaternion `SU(2)` parallel scan** (`q = cos(r) + sin(r) * û`, exact unit norm, surjective!).
    - Run **ablation of 3-way recurrence** (`scalar + rot + SU(2)`) vs Run 2's 2-way (`scalar + rot`) on `parity`, `mod3`, `brackets`, `group_s3`, `role_bind_clean`, and `mqar`.
-   - Run **ablation of dual-head attention** (`softmax + signed-1L`) vs pure `softmax-nope` vs pure `signed-1L` on `contradict_clean` + `mqar` + `role_bind_clean` simultaneously!
-4. **Run the Combined Stress Test ("One Model, All Skills"):** a single v3 model must simultaneously handle `parity`, `mod3`, `group_s3`, `brackets`, `contradict_clean`, `role_bind_clean`, and `mqar` — plus **length extrapolation (`L=4×..8×`)** and **sample efficiency (`N=256..1024`)**.
-5. **Bridge to real language reasoning (Colab GPU):** bAbI-style multi-hop entity/object QA, ProofWriter-style deduction with negation/contradictions, and nested code-scope tracking.
+   - Run **ablation of dual-head attention** (`softmax + signed-1L`) vs pure `softmax-nope`, pure `signed-1L`, and `diff-transformer` on `contradict_clean` + `mqar` + `role_bind_clean` simultaneously!
+5. **Run the Combined Stress Test ("One Model, All Skills"):** a single v3 model must simultaneously handle `parity`, `mod3`, `group_s3`, `brackets`, `contradict_clean`, `role_bind_clean`, and `mqar` — plus **length extrapolation (`L=4×..8×`)** and **sample efficiency (`N=256..1024`)**.
+6. **Bridge to real language reasoning (Colab GPU):** bAbI-style multi-hop entity/object QA, ProofWriter-style deduction with negation/contradictions, and nested code-scope tracking.

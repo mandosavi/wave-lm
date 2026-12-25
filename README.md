@@ -8,7 +8,8 @@ This project is **not** trying to build a better chatbot — standard Transforme
 
 ## What's Inside
 
-- [`NEXT_ARCHITECTURE_PLAN.md`](NEXT_ARCHITECTURE_PLAN.md) — **Post-audit distilled v3 plan (`Tri-Algebraic Hybrid`)**: keep/retire scorecard after independent Hydrogen XHigh audit + Round 2 confirmations.
+- [`wave_v3.py`](wave_v3.py) & [`bench_v3.py`](bench_v3.py) — **Wave-LM v3 (`Tri-Algebraic Hybrid`)**: real stream, exact-parity 3-way `scalar + U(1) + SU(2)` unit-quaternion scan, `DiffTransformerAttention` baseline, `Signed1LAttention`, and `DualHeadAttention`.
+- [`NEXT_ARCHITECTURE_PLAN.md`](NEXT_ARCHITECTURE_PLAN.md) — Post-audit distilled v3 plan (`Tri-Algebraic Hybrid`): keep/retire scorecard after independent Hydrogen XHigh audit + Round 2 confirmations.
 - [`WAVE_LM_V2_PLAN.md`](WAVE_LM_V2_PLAN.md) — Active v2 research plan: covering all 5+1 capability axes (low-data rule learning, extreme extrapolation, binding, interference/cancellation, iterative wave thinking), Track A (`GHRR` + phase transport) & Track B (`AKOrN`/Kuramoto settling), mandatory real controls, and kill/pivot criteria.
 - [`RESEARCH_AND_BLUEPRINT.md`](RESEARCH_AND_BLUEPRINT.md) — Literature survey (2013–2026: QLM/CNM, DisCoCat, GHRR, AKOrN, LinOSS, PCT, Mamba-3, CKDA, Dynamic Wave), theoretical/hardware limits, and the controlled ablation plan.
 - [`RESULTS.md`](RESULTS.md) — Experiment log (Runs 1 & 2 completed on CPU; Run 2 used 3 seeds, cosine LR + warmup, and 50/50 mixed-channel recurrence).

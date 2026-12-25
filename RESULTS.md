@@ -187,3 +187,65 @@ All 5 models stayed barely above chance (`16.7%`, `ln(6)=1.792`): `real-mix+soft
 **Verdict (H3/H4):** Fixing the 4 audit bugs revived `kuramoto-energy-1deg` from `79.1%` → **`99.5–100.0%` at `N=16`**, and proved `nn.Embedding + RMSNorm` beats `ComplexEmbedding + ComplexRMSNorm` (`98.5%` vs `89.0%`). However, **`looped-softmax` uniquely extrapolated to `100.0% (0.002)` at `N=32, K=64`**. Keep `looped-softmax` as the iterative constraint-solving backbone.
 
 See [`NEXT_ARCHITECTURE_PLAN.md`](NEXT_ARCHITECTURE_PLAN.md) for the distilled **Wave-LM v3** architecture keeping only the mechanisms that survived adversarial testing.
+
+---
+
+## Wave-LM v3 — Tri-Algebraic Hybrid & Diff Transformer Comparison (CPU)
+
+- **Date:** 2026-12-25
+- **Code:** `wave_v3.py`, `bench_v3.py` | **Data:** `runs/v3_exp1_diff_vs_signed.json`, `runs/v3_exp2_role_bind.json`, `runs/v3_exp3_multiskill.json`.
+- **Unit test & parity gate (all PASSED):**
+  - Strict causality across all 9 v3 models: `0.00e+00` leak.
+  - `SU(2)` unit quaternion `quat_exp`: `norm_err=1.19e-07`, exact eigenvalue `-1` (`8.74e-08`), `noncomm=1.530`; `quat_assoc_scan` vs. sequential Hamilton loop: `4.77e-07`.
+  - `TriAlgebraicScan` (`22` scalar / `22` `U(1)` / `20` `SU(2)`): **`12,672 == RealMixedScan(12,672)` exact parameter parity!**
+  - `DiffTransformerAttention` (`arXiv:2410.05258`, 1-indexed `λ_init=0.356`): `subtraction_err=0.00e+00`.
+
+### Exp 1 — `contradict_clean`: Diff Transformer vs. `signed-1L` vs. `dual-attn` (`mlp=0x`, 5 seeds × `1024` eval queries/seed, `runs/v3_exp1_diff_vs_signed.json`)
+
+**Streaming (`steps=300`):**
+
+| Model *(~67k params)* | `L=33` *(in-dist)* | `L=129` *(4×)* | `L=257` *(8×)* | Time |
+| :--- | :---: | :---: | :---: | :---: |
+| `diff-transformer` *(2 softmax maps)* | `99.9% ± 0.1%` (`0.014`) | `92.6% ± 2.3%` (`0.191`) | `84.6% ± 4.7%` (`0.395`) | `220.8s` |
+| `transformer-nope` | `99.8% ± 0.2%` (`0.020`) | `94.0% ± 2.6%` (`0.158`) | `88.2% ± 3.9%` (`0.309`) | `89.3s` |
+| `signed-1L` | `100.0% ± 0.0%` (`0.019`) | `95.3% ± 2.9%` (`0.153`) | `87.7% ± 4.5%` (`0.319`) | `242.9s` |
+| `signed-smooth` | **`100.0% ± 0.0%`** (**`0.007`**) | **`96.3% ± 1.8%`** (`0.125`) | `87.8% ± 4.4%` (`0.310`) | `227.7s` |
+| **`dual-attn`** *(50% softmax + 50% signed-smooth)* | **`100.0% ± 0.0%`** (**`0.007`**) | `96.1% ± 1.5%` (**`0.108`**) | **`89.3% ± 2.3%`** (**`0.268`**) | **`160.5s`** |
+
+**Low-Data (`n_train=256`, `steps=250`):**
+
+| Model *(~67k params)* | `L=33` *(in-dist)* | `L=129` *(4×)* | `L=257` *(8×)* | Time |
+| :--- | :---: | :---: | :---: | :---: |
+| `diff-transformer` | `94.2% ± 1.6%` (`0.167`) | `84.8% ± 3.2%` (`0.494`) | `77.9% ± 4.2%` (`0.775`) | `192.4s` |
+| `transformer-nope` | `95.0% ± 2.5%` (`0.149`) | `85.7% ± 4.1%` (`0.393`) | **`78.3% ± 3.5%`** (`0.639`) | `56.1s` |
+| `signed-1L` | `98.0% ± 0.9%` (`0.076`) | `85.8% ± 1.6%` (**`0.361`**) | `76.6% ± 2.3%` (`0.614`) | `207.4s` |
+| **`signed-smooth`** | **`98.2% ± 0.5%`** (**`0.060`**) | `85.8% ± 3.7%` (`0.367`) | `77.2% ± 4.4%` (**`0.605`**) | `194.4s` |
+| **`dual-attn`** | `96.3% ± 1.3%` (`0.102`) | **`87.1% ± 1.7%`** (`0.396`) | `78.2% ± 3.0%` (`0.682`) | **`127.0s`** |
+
+### Exp 2 — `role_bind_clean` (Shortcut Broken `100% → 55.5%`, chance `16.7%`, 3 seeds, `mlp=4x`, `runs/v3_exp2_role_bind.json`)
+
+| Model | `L=52` *(in-dist)* | `L=100` *(2×)* | Params |
+| :--- | :---: | :---: | :---: |
+| `transformer-nope` | `19.1% ± 2.1%` (`1.788`) | `18.8% ± 0.4%` (`1.791`) | `199,872` |
+| `diff-transformer` | `19.9% ± 1.4%` (`1.784`) | `17.9% ± 1.0%` (`1.789`) | `200,064` |
+| `wave-v3-u` *(unitary `SU(2)`, no decay)* | `31.2% ± 2.4%` (`1.695`) | `30.2% ± 1.0%` (`1.710`) | `188,740` |
+| `mix2+softmax` *(2-way)* | `37.6% ± 1.6%` (`1.573`) | `37.8% ± 2.8%` (`1.571`) | `188,736` |
+| **`tri+softmax`** *(3-way damped `SU(2)`)* | **`38.0% ± 3.1%`** (**`1.541`**) | `37.9% ± 2.2%` (**`1.555`**) | `188,736` |
+| **`wave-v3`** *(3-way + `dual-attn`)* | `37.1% ± 3.3%` (`1.571`) | **`38.1% ± 2.5%`** (`1.568`) | `188,740` |
+
+### Exp 3 — Combined Multi-Skill Suite (`steps=250`, `mlp=4x`, 3 seeds `42, 123, 456`, `runs/v3_exp3_multiskill.json`)
+
+| Arm *(~188–207k params)* | `parity` *(50%)* | `mod3` *(33.3%)* | `group_s3` *(16.7%)* | `brackets` *(12.5%)* | `mqar` *(3.1%)* |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| `transformer-nope` | `52.2%` (`0.677`) | `35.4%` (`1.082`) | `22.3%` (`1.699`) | `74.3%` (`0.670`) | `17.7%` (`2.441`) |
+| `diff-transformer` | `52.0%` (`0.677`) | `35.4%` (`1.079`) | `22.8%` (`1.694`) | `73.2%` (`0.693`) | **`20.3%`** (**`2.253`**) |
+| `mix2+softmax` *(2-way)* | `84.7%` (`0.343`) | **`52.9%`** (**`0.855`**) | `24.7%` (`1.629`) | `90.2%` (`0.285`) | `7.0%` (`3.337`) |
+| **`tri+softmax`** *(3-way)* | **`90.5%`** (**`0.197`**) | `49.2%` (`0.885`) | **`24.8%`** (`1.631`) | `91.5%` (`0.253`) | `6.5%` (`3.355`) |
+| **`wave-v3`** *(3-way + dual)* | `85.0%` (`0.285`) | `40.1%` (`1.002`) | `24.3%` (`1.642`) | **`93.0% ± 0.9%`** (**`0.223`**) | `3.2%` (`3.469`) |
+
+### Honest Wave-LM v3 Takeaways
+1. **`dual-attn` (50% fused `softmax-nope` + 50% `signed-smooth 1/L`) beat Microsoft's 2-map `diff-transformer` across every `contradict_clean` condition** — lowest streaming loss at all 3 lengths (`0.007 / 0.108 / 0.268`), highest streaming `L=257` acc (`89.3% ± 2.3%` vs. `84.6% ± 4.7%`), highest low-data `L=129` acc (`87.1%` vs. `84.8%`), and `~27–34%` faster.
+2. **`tri+softmax` (3-way `scalar + U(1) + SU(2)` quaternion scan + full `softmax` attention, `11k` fewer params than Transformers) is the best all-around `3:1` hybrid** — beating `mix2+softmax` on `parity` (`90.5%` vs. `84.7%`), `brackets` (`91.5%` vs. `90.2%`), `role_bind_clean` (`38.0%` / `1.541` vs. `37.6%` / `1.573`), and `group_s3` (`24.8%`), while crushing both pure-attention Transformers on state tracking.
+3. **Damped `SU(2)` beats pure unitary `SU(2)` on selective tracking** (`role_bind_clean`: `wave-v3` `38.1%` vs. `wave-v3-u` `30.2%`). Note all recurrence arms plateaued near `~38%` at 350 steps — still far from solved, though double both Transformers (`~18–19%`).
+4. **Attention-budget trade-off:** in a **`3:1` hybrid** (only 1 attention layer = 4 heads), spending 2 heads on `signed-smooth` (`wave-v3`) lifted `brackets` to `93.0% ± 0.9%` (`0.223`) but starved exact lookup (`mqar`: `3.2%` vs. `6.5–7.0%`). Meanwhile `diff-transformer` shone on `mqar` (`20.3%`, 4 attention layers = 16 heads!).
+5. **Clean next architecture move:** test a **`1:1` or `2:1` `tri + dual-attn`** layout (more lookup capacity for `mqar` while keeping `signed-smooth` cancellation + `SU(2)` state tracking!) on **Colab GPU** with longer steps (`1000–1500`) and real language reasoning (bAbI / ProofWriter-style).

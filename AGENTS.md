@@ -3,7 +3,8 @@
 Open research lab testing **wave- and rotation-inspired algebraic inductive biases for language reasoning** against standard `NoPE`/RoPE Transformers and Differential Transformers (`arXiv:2410.05258`). Licensed **Apache-2.0**.
 
 ## Key Files
-- `README.md` — Public overview, hypothesis scorecard, Wave-LM v3 headline table, quickstart, and roadmap.
+- `README.md` — Public overview, hypothesis scorecard, rejection summary, Wave-LM v3 headline table, quickstart, and roadmap.
+- `DECISION_LOG.md` — Transparent public log of every rejected idea, caught bug/shortcut, kept choice, and open question with exact rationale.
 - `RESULTS.md` — Full chronological experiment log (v1 Runs 1–2, v2 Stage 1, independent Hydrogen XHigh audit, Round 2 confirmations, Wave-LM v3 Exps 1–3).
 - `NEXT_ARCHITECTURE_PLAN.md` — Post-audit distilled Wave-LM v3 (`Tri-Algebraic Hybrid`) plan and updated GPU roadmap.
 - `RESEARCH_AND_BLUEPRINT.md` — Literature survey (2013–2026: QLM/CNM, DisCoCat, GHRR, AKOrN, LinOSS, PCT, Mamba-3, CKDA, Dynamic Wave), hardware/math limits, and v1 falsification plan.

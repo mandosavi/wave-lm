@@ -24,6 +24,25 @@ This project is **not** trying to build a better chatbot — standard Transforme
 
 ---
 
+## What We Tried, What Happened, and Why We Rejected Things
+
+Every idea in this lab was kept only if it beat **strict, parameter-matched controls** after an independent **Gemini Hydrogen (XHigh)** bug/confound audit. Full reasoning, exact numbers, and all 9 bugs/shortcuts we caught are documented in **[`DECISION_LOG.md`](DECISION_LOG.md)**.
+
+| Rejected / Changed | What Happened & Why |
+| :--- | :--- |
+| **Pure wave LM (no attention)** | Bounded on verbatim copying (`mqar`) — always keep attention for exact lookup. |
+| **End-to-end `ComplexEmbedding + ComplexRMSNorm`** | Real stream tied or *beat* complex wrappers once confounds were removed (`98.5%` vs `89.0%` on `looped-phase`; `81.2%` vs `74.3%` on `signed`). |
+| **`cayley_u2` matrix parameterization** | Mathematically cannot hit eigenvalue `-1` at finite weights (required by `S_3` flips) → replaced by surjective `expm_u2` / `SU(2)` unit quaternions (`100.0%` at `L=16`, `96.4%` at `L=64`). |
+| **`1/√L` and `1/√deg` scaling** | Caused `O(√L)` variance blowup on extrapolation → replaced by `1/L` and `1/deg` (`contradict_clean` `L=257` jumped `69.4% → 89.3%`, loss `1.378 → 0.288`). |
+| **Perpetual-spin `Kuramoto` (AKOrN-style)** | Even after fixing 4 audit bugs (`99.5–100%` at `N=16`), plain `looped-softmax` uniquely hit `100.0%` out to `N=32, K=64` vs `73.2%`. |
+| **Claiming 2D `phase-1L` crushes real `signed-1L`** | Once RoPE, `ComplexEmbedding`, `1/√L`, ties, and last-3 leak were fixed, they essentially tied (`91.7%` vs `89.3%` at `L=257`) → simplified to real `signed-smooth 1/L`. |
+| **Undamped unitary `SU(2)` for object tracking** | Lost to damped `SU(2)` on `role_bind_clean` (`30.2%` vs `38.1%`) — transfers need selective forgetting. |
+| **50/50 `dual-attn` in a `3:1` hybrid (`wave-v3`)** | Cut the single attention layer to 2 softmax heads, starving `mqar` (`3.2%` vs `6.5–7.0%`) despite lifting `brackets` (`93.0% ± 0.9%`) → next GPU run tests `1:1` / `2:1` layouts. |
+
+> **Bugs caught & fixed along the way:** FFT fp32 cast, unscheduled LR spikes, `role_bind` `100%` `last-dst` shortcut (dropped to `55.5%`), `contradict` `19.7%` ties & `43.2%` last-3 leak (`0` ties, shuffled), `graph2color` flat-token prior (`57.14%`), RoPE-vs-NoPE confound (`+23.7%` swing!), dead `pos_emb` (`16,384` params), and 1-indexed `DiffTransformer` `λ_init`.
+
+---
+
 ## Wave-LM v3 Headline Results (CPU, Multi-Seed, Exact Parity)
 
 | Task | `transformer-nope` *(~199–207k)* | `diff-transformer` *(2 softmax maps)* | `mix2+softmax` *(2-way, ~188k)* | **`tri+softmax`** *(3-way, ~188k)* | **`wave-v3` / `dual-attn`** *(3-way + dual)* |
@@ -47,6 +66,7 @@ This project is **not** trying to build a better chatbot — standard Transforme
 | :--- | :--- |
 | [`wave_v3.py`](wave_v3.py) & [`bench_v3.py`](bench_v3.py) | **Wave-LM v3 (`Tri-Algebraic Hybrid`)**: real stream, exact-parity 3-way `scalar + U(1) + SU(2)` unit-quaternion scan, `DiffTransformerAttention` baseline, `Signed1LAttention`, `DualHeadAttention`, unit tests, and v3 benchmarks. |
 | [`NEXT_ARCHITECTURE_PLAN.md`](NEXT_ARCHITECTURE_PLAN.md) | Distilled v3 architecture scorecard, completed milestones, and GPU roadmap. |
+| [`DECISION_LOG.md`](DECISION_LOG.md) | **Public decision & rejection log**: every rejected idea, caught bug/shortcut, and kept design choice with exact rationale. |
 | [`RESULTS.md`](RESULTS.md) | Full chronological experiment log (v1 Runs 1–2, v2 Stage 1, independent audit, Round 2 confirmations, v3 Exps 1–3). |
 | [`RESEARCH_AND_BLUEPRINT.md`](RESEARCH_AND_BLUEPRINT.md) | Literature survey (2013–2026: QLM/CNM, DisCoCat, GHRR, AKOrN, LinOSS, PCT, Mamba-3, CKDA, Dynamic Wave), hardware limits, and original falsification matrix. |
 | [`WAVE_LM_V2_PLAN.md`](WAVE_LM_V2_PLAN.md) | v2 plan covering Track A (`GHRR` + phase transport) & Track B (`AKOrN`/Kuramoto settling) with kill/pivot rules. |
